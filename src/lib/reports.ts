@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { createModerationEvent } from './moderation-events'
+import { getBuildingIdsForCampusScope, isBuildingAllowedForCampus } from './campus'
 import { getServiceSupabase } from './supabaseClient'
 import type { ReportReason, ReportStatus } from '../types/db-schema'
 
@@ -52,15 +53,19 @@ export async function listingExists(listingId: string): Promise<boolean> {
   const supabase = getSupabase()
   const { data, error } = await supabase
     .from('listings')
-    .select('id')
+    .select('id, building_id')
     .eq('id', listingId)
-    .maybeSingle<{ id: string }>()
+    .maybeSingle<{ id: string; building_id: string }>()
 
   if (error) {
     throw error
   }
 
-  return Boolean(data)
+  if (!data) {
+    return false
+  }
+
+  return isBuildingAllowedForCampus(data.building_id)
 }
 
 export async function hasExistingReport(listingId: string, reporterIpHash: string): Promise<boolean> {
@@ -110,12 +115,22 @@ export async function createReport(input: CreateReportInput): Promise<ReportReco
 
 export async function getAdminReports(): Promise<ReportRecord[]> {
   const supabase = getSupabase()
+  const scopedBuildingIds = await getBuildingIdsForCampusScope()
 
-  const { data, error } = await supabase
+  let query = supabase
     .from('reports')
-    .select('id, listing_id, reason, details, status, created_at, resolved_at')
+    .select('id, listing_id, reason, details, status, created_at, resolved_at, listings!inner(building_id)')
     .order('created_at', { ascending: false })
     .limit(100)
+
+  if (scopedBuildingIds) {
+    if (scopedBuildingIds.length === 0) {
+      return []
+    }
+    query = query.in('listings.building_id', scopedBuildingIds)
+  }
+
+  const { data, error } = await query
 
   if (error) {
     throw error
@@ -148,6 +163,11 @@ export async function updateReportStatus(id: string, status: ReportStatus): Prom
   }
 
   if (!existing) {
+    return null
+  }
+
+  const listingAllowed = await listingExists(existing.listing_id)
+  if (!listingAllowed) {
     return null
   }
 

@@ -2,6 +2,7 @@ import 'server-only'
 
 import type { LocationType, ReportReason } from '../types/db-schema'
 import { LOCATION_TYPES, REPORT_REASONS } from '../config/constants'
+import { detectImageMimeFromBlob, type AcceptedImageMime } from './image-signature'
 
 const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024
 const ACCEPTED_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
@@ -15,6 +16,8 @@ interface ValidationErrorWithFields extends Error {
 
 export interface ListingCreateValidationResult {
   image: File
+  /** MIME detected from file magic bytes (authoritative). */
+  imageMime: AcceptedImageMime
   buildingId: string
   locationType: LocationType
   otherLocationType: string | null
@@ -57,8 +60,22 @@ function escapeIlikePattern(value: string): string {
   return value.replace(/[%_\\]/g, '\\$&')
 }
 
+/** Escape a value for use inside a PostgREST double-quoted filter operand. */
+function escapePostgrestQuotedValue(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '""')
+}
+
 export function toIlikePattern(value: string): string {
   return `%${escapeIlikePattern(value)}%`
+}
+
+/**
+ * Build a PostgREST `.or()` clause for multi-column ilike search.
+ * Values are double-quoted so commas/parentheses in user input cannot split filters.
+ */
+export function toPostgrestIlikeOrFilter(columns: readonly string[], searchQuery: string): string {
+  const quotedPattern = `"${escapePostgrestQuotedValue(toIlikePattern(searchQuery))}"`
+  return columns.map((column) => `${column}.ilike.${quotedPattern}`).join(',')
 }
 
 function createValidationError(fieldErrors: ValidationFieldErrors, message = 'Validation failed'): Error {
@@ -163,17 +180,27 @@ function normalizeUuid(rawValue: string | null, fieldErrors: ValidationFieldErro
   return normalized
 }
 
-function validateImageFile(imageValue: FormDataEntryValue | null, fieldErrors: ValidationFieldErrors): imageValue is File {
+function validateImageFileBasics(
+  imageValue: FormDataEntryValue | null,
+  fieldErrors: ValidationFieldErrors
+): imageValue is File {
   if (!(imageValue instanceof File)) {
     addFieldError(fieldErrors, 'image', 'An image file is required.')
     return false
+  }
+
+  if (imageValue.size <= 0) {
+    addFieldError(fieldErrors, 'image', 'Image file is empty.')
   }
 
   if (imageValue.size > MAX_IMAGE_SIZE_BYTES) {
     addFieldError(fieldErrors, 'image', 'Image must be 10 MB or smaller.')
   }
 
-  if (!ACCEPTED_IMAGE_MIME_TYPES.includes(imageValue.type as (typeof ACCEPTED_IMAGE_MIME_TYPES)[number])) {
+  if (
+    imageValue.type &&
+    !ACCEPTED_IMAGE_MIME_TYPES.includes(imageValue.type as (typeof ACCEPTED_IMAGE_MIME_TYPES)[number])
+  ) {
     addFieldError(fieldErrors, 'image', 'Image must be a JPEG, PNG, or WebP file.')
   }
 
@@ -186,11 +213,25 @@ function assertNoValidationErrors(fieldErrors: ValidationFieldErrors): void {
   }
 }
 
-export function validateListingCreateFormData(formData: FormData): ListingCreateValidationResult {
+export async function validateListingCreateFormData(formData: FormData): Promise<ListingCreateValidationResult> {
   const fieldErrors: ValidationFieldErrors = {}
 
   const image = formData.get('image')
-  const hasValidImage = validateImageFile(image, fieldErrors)
+  const hasValidImageBasics = validateImageFileBasics(image, fieldErrors)
+  let imageMime: AcceptedImageMime | null = null
+
+  if (hasValidImageBasics && Object.keys(fieldErrors).length === 0) {
+    imageMime = await detectImageMimeFromBlob(image)
+    if (!imageMime) {
+      addFieldError(fieldErrors, 'image', 'Image must be a valid JPEG, PNG, or WebP file.')
+    } else if (
+      image.type &&
+      ACCEPTED_IMAGE_MIME_TYPES.includes(image.type as (typeof ACCEPTED_IMAGE_MIME_TYPES)[number]) &&
+      image.type !== imageMime
+    ) {
+      addFieldError(fieldErrors, 'image', 'Image content does not match the declared file type.')
+    }
+  }
 
   // building_id is required
   const rawBuilding = normalizeString(formData.get('building_id'))
@@ -227,10 +268,13 @@ export function validateListingCreateFormData(formData: FormData): ListingCreate
 
   assertNoValidationErrors(fieldErrors)
 
+  if (!hasValidImageBasics || !imageMime) {
+    throw new Error('Unreachable image validation state.')
+  }
+
   return {
-    image: hasValidImage ? (image as File) : (() => {
-      throw new Error('Unreachable image validation state.')
-    })(),
+    image,
+    imageMime,
     buildingId: buildingId as string,
     locationType: locationType as LocationType,
     otherLocationType,

@@ -1,4 +1,5 @@
 import { expireStaleListings } from '../../../../lib/listing-expiry'
+import { timingSafeEqualString } from '../../../../lib/timing-safe'
 
 function isAuthorized(request: Request): boolean {
   const configuredSecret = process.env.CRON_SECRET?.trim()
@@ -9,12 +10,12 @@ function isAuthorized(request: Request): boolean {
   const authorization = request.headers.get('authorization') ?? ''
   const bearerMatch = authorization.match(/^Bearer\s+(.+)$/i)
   const bearerSecret = bearerMatch?.[1]?.trim()
-  if (bearerSecret && bearerSecret === configuredSecret) {
+  if (bearerSecret && timingSafeEqualString(bearerSecret, configuredSecret)) {
     return true
   }
 
   const headerSecret = request.headers.get('x-cron-secret')?.trim()
-  return headerSecret === configuredSecret
+  return Boolean(headerSecret && timingSafeEqualString(headerSecret, configuredSecret))
 }
 
 export async function GET(request: Request) {

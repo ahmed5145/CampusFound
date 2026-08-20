@@ -31,7 +31,11 @@ type UploadResult = {
   publicUrl?: string
 }
 
-export async function uploadListingImage(listingId: string, file: Blob | Buffer | Uint8Array | ArrayBuffer): Promise<UploadResult> {
+export async function uploadListingImage(
+  listingId: string,
+  file: Blob | Buffer | Uint8Array | ArrayBuffer,
+  contentType?: string
+): Promise<UploadResult> {
   const supabase = getServiceSupabase()
   const bucket = getBucket()
   const storageMode = getStorageMode()
@@ -42,8 +46,11 @@ export async function uploadListingImage(listingId: string, file: Blob | Buffer 
     : file instanceof ArrayBuffer
       ? Buffer.from(file)
       : Buffer.from(file.buffer, file.byteOffset, file.byteLength)
-  const uploadOptions = file instanceof Blob && file.type
-    ? { upsert: true, contentType: file.type }
+  const resolvedContentType =
+    contentType?.trim() ||
+    (file instanceof Blob && file.type ? file.type : undefined)
+  const uploadOptions = resolvedContentType
+    ? { upsert: true, contentType: resolvedContentType }
     : { upsert: true }
 
   const { error: uploadError } = await supabase.storage.from(bucket).upload(uploadPath, uploadBody, uploadOptions)

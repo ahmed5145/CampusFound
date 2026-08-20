@@ -17,6 +17,7 @@ Server-only:
 - `SUPABASE_STORAGE_BUCKET`
 - `ADMIN_SECRET`
 - `CRON_SECRET` (for scheduled listing expiry)
+- `REPORTER_HASH_PEPPER` (optional; falls back to `ADMIN_SECRET`)
 - `NEXT_PUBLIC_CAMPUS_SLUG` (optional campus scoping)
 - `NEXT_PUBLIC_CAMPUS_NAME` (header branding)
 
@@ -31,6 +32,7 @@ Run migrations in order:
 - `db/migrations/007_create_campuses.sql`
 - `db/migrations/008_create_admin_users.sql`
 - `db/migrations/009_add_listing_search_indexes.sql`
+- `db/migrations/010_enable_rls_deny_public.sql` (**required before pen-test**; blocks direct anon PostgREST access)
 
 Seed buildings:
 - `db/seeds/001_seed_buildings.sql`
@@ -39,8 +41,12 @@ Seed buildings:
 Create a bucket matching `SUPABASE_STORAGE_BUCKET`.
 
 Operational notes:
-- Images can contain sensitive content. Prefer restrictive access patterns and a clear takedown workflow.
+- Images can contain sensitive content. Prefer `SUPABASE_STORAGE_MODE=signed` and a clear takedown workflow.
 - Keep `SUPABASE_SERVICE_ROLE_KEY` server-only.
+- Do not grant anon/authenticated write access to the bucket; uploads go through the Next.js API with the service role.
+
+## Security hardening
+See `SECURITY.md` for the pen-test checklist (headers, RLS, rate limits, upload validation).
 
 ## Deploy (Vercel)
 1. Set environment variables for **Staging** and **Production**.

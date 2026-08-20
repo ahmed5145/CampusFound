@@ -2,11 +2,11 @@ import 'server-only'
 
 import { E2E_TEST_LISTING_DESCRIPTION } from '../config/e2e'
 import { createModerationEvent } from './moderation-events'
-import { getBuildingIdsForCampusScope, getCampusIdForScope } from './campus'
+import { getBuildingIdsForCampusScope, getCampusIdForScope, isBuildingAllowedForCampus } from './campus'
 import { getServiceSupabase } from './supabaseClient'
 import type { ListingStatus, LocationType } from '../types/db-schema'
 import { getListingImageDisplayUrl, getListingImageThumbnailUrl } from './storage'
-import { toIlikePattern } from './validators'
+import { toPostgrestIlikeOrFilter } from './validators'
 
 export interface BuildingRecord {
   id: string
@@ -181,6 +181,17 @@ export async function getBuildings(): Promise<BuildingRecord[]> {
 export async function createListing(input: CreateListingInput): Promise<ListingDetail> {
   const supabase = getSupabase()
 
+  const buildingAllowed = await isBuildingAllowedForCampus(input.buildingId)
+  if (!buildingAllowed) {
+    const error = new Error('Validation failed') as Error & { fieldErrors: Record<string, string[]> }
+    error.name = 'ValidationError'
+    error.fieldErrors = { building_id: ['Building is not available for this campus.'] }
+    throw error
+  }
+
+  // Ensure the building exists before insert (clearer than a FK failure).
+  await getBuildingById(input.buildingId)
+
   const { data: insertedRow, error: insertError } = await supabase
     .from('listings')
     .insert({
@@ -244,9 +255,11 @@ export async function getListings(input: GetListingsInput): Promise<ListingsPage
   }
 
   if (input.searchQuery) {
-    const pattern = toIlikePattern(input.searchQuery)
     query = query.or(
-      `description.ilike.${pattern},location_details.ilike.${pattern},other_location_type.ilike.${pattern}`
+      toPostgrestIlikeOrFilter(
+        ['description', 'location_details', 'other_location_type'],
+        input.searchQuery
+      )
     )
   }
 
@@ -286,14 +299,31 @@ export async function getListings(input: GetListingsInput): Promise<ListingsPage
 
 export async function getAdminListings(input: GetAdminListingsInput): Promise<ListingsPage> {
   const supabase = getSupabase()
+  const scopedBuildingIds = await getBuildingIdsForCampusScope()
 
-  const query = supabase
+  let query = supabase
     .from('listings')
     .select(LISTING_SELECT_WITH_BUILDING, {
       count: 'exact'
     })
     .order('created_at', { ascending: false })
     .range(input.offset, input.offset + input.limit - 1)
+
+  if (scopedBuildingIds) {
+    if (scopedBuildingIds.length === 0) {
+      return {
+        data: [],
+        pageInfo: {
+          limit: input.limit,
+          offset: input.offset,
+          hasMore: false,
+          total: 0
+        }
+      }
+    }
+
+    query = query.in('building_id', scopedBuildingIds)
+  }
 
   const { data, error, count } = await query
 
@@ -348,6 +378,11 @@ export async function getListingById(id: string): Promise<ListingDetail | null> 
     return null
   }
 
+  const scopedBuildingIds = await getBuildingIdsForCampusScope()
+  if (scopedBuildingIds && !scopedBuildingIds.includes(data.building_id)) {
+    return null
+  }
+
   return await toListing(data as ListingInsertRow, extractEmbeddedBuilding(data))
 }
 
@@ -356,15 +391,20 @@ export async function updateListingStatus(id: string, status: ListingStatus): Pr
 
   const { data: existing, error: existingError } = await supabase
     .from('listings')
-    .select('status')
+    .select('status, building_id')
     .eq('id', id)
-    .maybeSingle<{ status: ListingStatus }>()
+    .maybeSingle<{ status: ListingStatus; building_id: string }>()
 
   if (existingError) {
     throw existingError
   }
 
   if (!existing) {
+    return null
+  }
+
+  const buildingAllowed = await isBuildingAllowedForCampus(existing.building_id)
+  if (!buildingAllowed) {
     return null
   }
 

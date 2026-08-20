@@ -7,8 +7,10 @@ declare namespace NodeJS {
     NEXT_PUBLIC_CAMPUS_NAME?: string
     NEXT_PUBLIC_CAMPUS_SLUG?: string
     NEXT_PUBLIC_MODERATION_CONTACT?: string
+    NEXT_PUBLIC_SITE_URL?: string
     ADMIN_SECRET?: string
     CRON_SECRET?: string
+    REPORTER_HASH_PEPPER?: string
     SUPABASE_IMAGE_TRANSFORMS?: string
     SUPABASE_STORAGE_BUCKET?: string
     SUPABASE_STORAGE_MODE?: string

@@ -1,7 +1,7 @@
 // Supabase client initialization
-// - Exports a browser-safe `supabase` client using the public anon key
-// - Exports a helper `getServiceSupabase()` to create a server-side client using the service role key
-// Notes: install `@supabase/supabase-js` and ensure environment variables are set.
+// - Exports a browser-safe `getPublicSupabase()` using the public anon key (server routes only today)
+// - Exports `getServiceSupabase()` for the service role key — never import this from client components
+import 'server-only'
 
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 
@@ -43,7 +43,12 @@ export function getServiceSupabase(): SupabaseClient {
     throw new Error('SUPABASE_SERVICE_ROLE_KEY or NEXT_PUBLIC_SUPABASE_URL not configured')
   }
 
-  return createClient(publicUrl, serviceRoleKey)
+  return createClient(publicUrl, serviceRoleKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false
+    }
+  })
 }
 
 export default supabase

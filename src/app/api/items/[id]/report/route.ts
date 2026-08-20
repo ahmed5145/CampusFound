@@ -1,6 +1,7 @@
 import { DuplicateReportError, createReport, hasExistingReport, listingExists } from '../../../../../lib/reports'
 import { hashReporterIp } from '../../../../../lib/reporter-hash'
 import { rateLimit } from '../../../../../lib/rate-limit'
+import { getRequestIp } from '../../../../../lib/request-ip'
 import { validateListingIdParam, validateReportCreateBody } from '../../../../../lib/validators'
 
 type ValidationErrorWithFields = Error & {
@@ -13,14 +14,6 @@ function isValidationError(error: unknown): error is ValidationErrorWithFields {
     error.name === 'ValidationError' &&
     typeof (error as ValidationErrorWithFields).fieldErrors === 'object' &&
     (error as ValidationErrorWithFields).fieldErrors !== null
-  )
-}
-
-function getRequestIp(request: Request): string {
-  return (
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
-    request.headers.get('x-real-ip') ??
-    'unknown'
   )
 }
 

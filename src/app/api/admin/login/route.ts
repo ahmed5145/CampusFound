@@ -6,7 +6,10 @@ import {
   ADMIN_SESSION_TTL_SECONDS,
   createAdminSessionCookieValue
 } from '../../../../lib/admin-auth'
+import { rateLimit } from '../../../../lib/rate-limit'
+import { getRequestIp } from '../../../../lib/request-ip'
 import { getPublicSupabase } from '../../../../lib/supabaseClient'
+import { timingSafeEqualString } from '../../../../lib/timing-safe'
 
 type LoginBody = {
   secret?: string
@@ -50,10 +53,28 @@ function setSessionCookie(response: NextResponse, request: Request, cookieValue:
   })
 }
 
+function tooManyRequests(retryAfterSeconds: number) {
+  return NextResponse.json(
+    { error: 'Too many login attempts. Try again later.' },
+    {
+      status: 429,
+      headers: {
+        'Retry-After': String(retryAfterSeconds)
+      }
+    }
+  )
+}
+
 export async function POST(request: Request) {
   const configuredSecret = process.env.ADMIN_SECRET
   if (!configuredSecret) {
     return NextResponse.json({ error: 'Admin secret not configured' }, { status: 500 })
+  }
+
+  const ip = getRequestIp(request)
+  const ipLimit = rateLimit(`admin:login:ip:${ip}`, { limit: 5, windowMs: 15 * 60_000 })
+  if (!ipLimit.allowed) {
+    return tooManyRequests(ipLimit.retryAfterSeconds)
   }
 
   const body = await readLoginBody(request)
@@ -61,6 +82,11 @@ export async function POST(request: Request) {
   const password = body.password ?? ''
 
   if (email && password) {
+    const emailLimit = rateLimit(`admin:login:email:${email}`, { limit: 8, windowMs: 15 * 60_000 })
+    if (!emailLimit.allowed) {
+      return tooManyRequests(emailLimit.retryAfterSeconds)
+    }
+
     try {
       const supabase = getPublicSupabase()
       const { data, error } = await supabase.auth.signInWithPassword({ email, password })
@@ -90,8 +116,8 @@ export async function POST(request: Request) {
     }
   }
 
-  const providedSecret = body.secret ?? null
-  if (!providedSecret || providedSecret !== configuredSecret) {
+  const providedSecret = body.secret ?? ''
+  if (!providedSecret || !timingSafeEqualString(providedSecret, configuredSecret)) {
     return NextResponse.json({ error: 'Invalid admin credentials' }, { status: 401 })
   }
 

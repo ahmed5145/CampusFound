@@ -56,3 +56,13 @@ export async function getBuildingIdsForCampusScope(): Promise<string[] | null> {
 
   return (data ?? []).map((row) => row.id as string)
 }
+
+/** Returns false when a campus slug is configured and the building is outside that campus. */
+export async function isBuildingAllowedForCampus(buildingId: string): Promise<boolean> {
+  const scopedBuildingIds = await getBuildingIdsForCampusScope()
+  if (scopedBuildingIds === null) {
+    return true
+  }
+
+  return scopedBuildingIds.includes(buildingId)
+}
