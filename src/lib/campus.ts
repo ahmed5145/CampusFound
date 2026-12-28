@@ -2,7 +2,15 @@ import 'server-only'
 
 import { getServiceSupabase } from './supabaseClient'
 
-let cachedCampusId: string | null | undefined
+let cachedCampusId: string | undefined
+
+/** Thrown when a deployment cannot tell which campus it serves. Never fall back to showing every campus. */
+export class CampusConfigError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'CampusConfigError'
+  }
+}
 
 export function getConfiguredCampusSlug(): string | null {
   const slug = process.env.NEXT_PUBLIC_CAMPUS_SLUG?.trim()
@@ -13,42 +21,37 @@ export function getConfiguredCampusName(): string {
   return process.env.NEXT_PUBLIC_CAMPUS_NAME?.trim() || 'Campus Found'
 }
 
-export async function getCampusIdForScope(): Promise<string | null> {
-  const slug = getConfiguredCampusSlug()
-  if (!slug) {
-    return null
-  }
-
-  if (cachedCampusId !== undefined) {
+export async function getCampusIdForScope(): Promise<string> {
+  if (cachedCampusId) {
     return cachedCampusId
   }
 
+  const slug = getConfiguredCampusSlug()
   const supabase = getServiceSupabase()
-  const { data, error } = await supabase
-    .from('campuses')
-    .select('id')
-    .eq('slug', slug)
-    .maybeSingle<{ id: string }>()
+  const query = supabase.from('campuses').select('id')
+  const { data, error } = await (slug ? query.eq('slug', slug) : query.limit(2))
 
   if (error) {
     throw error
   }
 
-  cachedCampusId = data?.id ?? null
+  const campuses = (data ?? []) as { id: string }[]
+  if (campuses.length !== 1) {
+    throw new CampusConfigError(
+      slug
+        ? `NEXT_PUBLIC_CAMPUS_SLUG is "${slug}" but no campus has that slug.`
+        : 'Set NEXT_PUBLIC_CAMPUS_SLUG. It is only optional when the database has exactly one campus.'
+    )
+  }
+
+  cachedCampusId = campuses[0].id
   return cachedCampusId
 }
 
-export async function getBuildingIdsForCampusScope(): Promise<string[] | null> {
+export async function getBuildingIdsForCampusScope(): Promise<string[]> {
   const campusId = await getCampusIdForScope()
-  if (!campusId) {
-    return null
-  }
-
   const supabase = getServiceSupabase()
-  const { data, error } = await supabase
-    .from('buildings')
-    .select('id')
-    .or(`campus_id.eq.${campusId},campus_id.is.null`)
+  const { data, error } = await supabase.from('buildings').select('id').eq('campus_id', campusId)
 
   if (error) {
     throw error
@@ -57,12 +60,7 @@ export async function getBuildingIdsForCampusScope(): Promise<string[] | null> {
   return (data ?? []).map((row) => row.id as string)
 }
 
-/** Returns false when a campus slug is configured and the building is outside that campus. */
 export async function isBuildingAllowedForCampus(buildingId: string): Promise<boolean> {
   const scopedBuildingIds = await getBuildingIdsForCampusScope()
-  if (scopedBuildingIds === null) {
-    return true
-  }
-
   return scopedBuildingIds.includes(buildingId)
 }

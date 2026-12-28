@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { E2E_TEST_LISTING_DESCRIPTION } from '../config/e2e'
-import { createModerationEvent } from './moderation-events'
+import { createModerationEvent, type ModerationAction } from './moderation-events'
 import { getBuildingIdsForCampusScope, getCampusIdForScope, isBuildingAllowedForCampus } from './campus'
 import { getServiceSupabase } from './supabaseClient'
 import type { ListingStatus, LocationType } from '../types/db-schema'
@@ -110,6 +110,12 @@ function extractEmbeddedBuilding(row: ListingRowWithBuilding): BuildingRow {
   throw new Error(`Missing building for listing ${row.id}`)
 }
 
+const LISTING_STATUS_ACTIONS: Record<ListingStatus, ModerationAction> = {
+  active: 'listing_restored',
+  removed: 'listing_removed',
+  returned: 'listing_returned'
+}
+
 function getSupabase() {
   return getServiceSupabase()
 }
@@ -162,13 +168,11 @@ export async function getBuildings(): Promise<BuildingRecord[]> {
   const supabase = getSupabase()
   const campusId = await getCampusIdForScope()
 
-  let query = supabase.from('buildings').select('id, name, created_at').order('name', { ascending: true })
-
-  if (campusId) {
-    query = query.or(`campus_id.eq.${campusId},campus_id.is.null`)
-  }
-
-  const { data, error } = await query
+  const { data, error } = await supabase
+    .from('buildings')
+    .select('id, name, created_at')
+    .eq('campus_id', campusId)
+    .order('name', { ascending: true })
 
   if (error) {
     console.error("SUPABASE ERROR:", error)
@@ -230,21 +234,19 @@ export async function getListings(input: GetListingsInput): Promise<ListingsPage
     .order('created_at', { ascending: false })
     .range(input.offset, input.offset + input.limit - 1)
 
-  if (scopedBuildingIds) {
-    if (scopedBuildingIds.length === 0) {
-      return {
-        data: [],
-        pageInfo: {
-          limit: input.limit,
-          offset: input.offset,
-          hasMore: false,
-          total: 0
-        }
+  if (scopedBuildingIds.length === 0) {
+    return {
+      data: [],
+      pageInfo: {
+        limit: input.limit,
+        offset: input.offset,
+        hasMore: false,
+        total: 0
       }
     }
-
-    query = query.in('building_id', scopedBuildingIds)
   }
+
+  query = query.in('building_id', scopedBuildingIds)
 
   if (input.buildingId) {
     query = query.eq('building_id', input.buildingId)
@@ -309,21 +311,19 @@ export async function getAdminListings(input: GetAdminListingsInput): Promise<Li
     .order('created_at', { ascending: false })
     .range(input.offset, input.offset + input.limit - 1)
 
-  if (scopedBuildingIds) {
-    if (scopedBuildingIds.length === 0) {
-      return {
-        data: [],
-        pageInfo: {
-          limit: input.limit,
-          offset: input.offset,
-          hasMore: false,
-          total: 0
-        }
+  if (scopedBuildingIds.length === 0) {
+    return {
+      data: [],
+      pageInfo: {
+        limit: input.limit,
+        offset: input.offset,
+        hasMore: false,
+        total: 0
       }
     }
-
-    query = query.in('building_id', scopedBuildingIds)
   }
+
+  query = query.in('building_id', scopedBuildingIds)
 
   const { data, error, count } = await query
 
@@ -379,7 +379,7 @@ export async function getListingById(id: string): Promise<ListingDetail | null> 
   }
 
   const scopedBuildingIds = await getBuildingIdsForCampusScope()
-  if (scopedBuildingIds && !scopedBuildingIds.includes(data.building_id)) {
+  if (!scopedBuildingIds.includes(data.building_id)) {
     return null
   }
 
@@ -410,7 +410,7 @@ export async function updateListingStatus(id: string, status: ListingStatus): Pr
 
   const { data: updatedRow, error } = await supabase
     .from('listings')
-    .update({ status })
+    .update({ status, returned_at: status === 'returned' ? new Date().toISOString() : null })
     .eq('id', id)
     .select(LISTING_SELECT_WITH_BUILDING)
     .maybeSingle<ListingRowWithBuilding>()
@@ -425,7 +425,7 @@ export async function updateListingStatus(id: string, status: ListingStatus): Pr
 
   if (existing.status !== status) {
     await createModerationEvent({
-      action: status === 'removed' ? 'listing_removed' : 'listing_restored',
+      action: LISTING_STATUS_ACTIONS[status],
       listingId: id,
       previousStatus: existing.status,
       newStatus: status

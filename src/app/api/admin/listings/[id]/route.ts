@@ -1,12 +1,17 @@
 import { updateListingStatus } from '../../../../../lib/db'
 import { requireAdminSession } from '../../../../../lib/admin-guard'
 import { validateListingIdParam } from '../../../../../lib/validators'
+import type { ListingStatus } from '../../../../../types/db-schema'
 
 type ListingStatusBody = {
   status?: string
 }
 
-const ALLOWED_STATUSES = new Set(['active', 'removed'])
+const ALLOWED_STATUSES: readonly ListingStatus[] = ['active', 'removed', 'returned']
+
+function isListingStatus(value: string | null): value is ListingStatus {
+  return ALLOWED_STATUSES.includes(value as ListingStatus)
+}
 
 async function readStatusFromRequest(request: Request): Promise<string | null> {
   const body = (await request.json().catch(() => null)) as ListingStatusBody | null
@@ -24,11 +29,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const validatedId = validateListingIdParam(id)
     const status = await readStatusFromRequest(request)
 
-    if (!status || !ALLOWED_STATUSES.has(status)) {
+    if (!isListingStatus(status)) {
       return Response.json({ error: 'Validation failed' }, { status: 422 })
     }
 
-    const updated = await updateListingStatus(validatedId, status === 'active' ? 'active' : 'removed')
+    const updated = await updateListingStatus(validatedId, status)
 
     if (!updated) {
       return Response.json({ error: 'Not found' }, { status: 404 })

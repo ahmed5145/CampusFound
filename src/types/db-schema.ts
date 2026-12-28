@@ -1,5 +1,5 @@
 export type LocationType = 'lost_and_found' | 'campus_safety' | 'other'
-export type ListingStatus = 'active' | 'removed'
+export type ListingStatus = 'active' | 'removed' | 'returned'
 export type ReportReason =
   | 'inappropriate_content'
   | 'personal_information'

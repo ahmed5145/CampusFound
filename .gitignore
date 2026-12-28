@@ -42,3 +42,7 @@ next-env.d.ts
 Project_Planning_Docs/
 
 test-results/
+
+# campus files hold moderator addresses, and this repo is public
+/campuses/*.json
+!/campuses/example.json

@@ -6,7 +6,16 @@ import { useRouter } from 'next/navigation'
 import AdminReportsPanel from './AdminReportsPanel'
 import AdminModerationActivity from './AdminModerationActivity'
 
-type AdminListingStatus = 'active' | 'removed'
+type AdminListingStatus = 'active' | 'removed' | 'returned'
+
+type AdminStats = {
+  posted_total: number
+  returned_listings: number
+  active_listings: number
+  removed_listings: number
+  open_reports: number
+  moderation_events_24h: number
+}
 
 type AdminBuilding = {
   id: string
@@ -67,12 +76,7 @@ function previewDescription(value: string | null): string {
 
 export default function AdminDashboard() {
   const router = useRouter()
-  const [stats, setStats] = useState<{
-    active_listings: number
-    removed_listings: number
-    open_reports: number
-    moderation_events_24h: number
-  } | null>(null)
+  const [stats, setStats] = useState<AdminStats | null>(null)
   const [listings, setListings] = useState<AdminListing[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
@@ -99,14 +103,7 @@ export default function AdminDashboard() {
           return
         }
 
-        const payload = (await response.json()) as {
-          data?: {
-            active_listings: number
-            removed_listings: number
-            open_reports: number
-            moderation_events_24h: number
-          }
-        }
+        const payload = (await response.json()) as { data?: AdminStats }
 
         if (!isActive) {
           return
@@ -269,7 +266,15 @@ export default function AdminDashboard() {
       </div>
 
       {stats ? (
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Posted (all time)</p>
+            <p className="mt-2 text-2xl font-semibold text-gray-900">{stats.posted_total}</p>
+          </div>
+          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Returned to owner</p>
+            <p className="mt-2 text-2xl font-semibold text-gray-900">{stats.returned_listings}</p>
+          </div>
           <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Active listings</p>
             <p className="mt-2 text-2xl font-semibold text-gray-900">{stats.active_listings}</p>
@@ -401,6 +406,14 @@ export default function AdminDashboard() {
                       </a>
 
                       <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void updateListingStatus(item.id, 'returned')}
+                          disabled={isUpdating || item.status === 'returned'}
+                          className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-emerald-300 bg-emerald-50 px-4 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-navy focus-visible:ring-offset-2 focus-visible:ring-offset-white"
+                        >
+                          Mark returned
+                        </button>
                         <button
                           type="button"
                           onClick={() => void updateListingStatus(item.id, 'removed')}
