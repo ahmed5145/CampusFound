@@ -1,108 +1,95 @@
-# CampusFound — Campus Onboarding Guide
+# Adding a campus
 
-Use this checklist when launching a new campus instance (pilot or production).
+One Supabase database holds every campus. Each campus gets its own Vercel project, web address and moderators. Nobody at one campus can see or change another campus's items.
 
-## 1. Provision infrastructure
+Plan on about 45 minutes once you have the answers in step 0.
 
-1. Create a Supabase project (or a dedicated schema if sharing a project).
-2. Create a Vercel project connected to this repository.
-3. Create a PostHog project (optional but recommended).
+## 0. Ask the college first
 
-## 2. Configure environment variables
+Their answers can take days, so this is not part of the 45 minutes.
 
-Copy `.env.example` to your Vercel environment (Staging + Production).
+- The building names students use, in the wording students use.
+- The office that will own the board, and two people there who will moderate.
+- The address students write to when something is wrong with a post.
+- Their email domain, such as `example.edu`.
 
-| Variable | Purpose |
-|----------|---------|
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase API URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public anon JWT key |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-only DB/storage access |
-| `SUPABASE_STORAGE_BUCKET` | Image bucket name (`listings`) |
-| `ADMIN_SECRET` | Shared-secret admin login fallback |
-| `CRON_SECRET` | Protects `/api/cron/expire-listings` |
-| `NEXT_PUBLIC_CAMPUS_NAME` | Header + page title branding |
-| `NEXT_PUBLIC_CAMPUS_SLUG` | Scopes buildings/listings to one campus |
-| `NEXT_PUBLIC_MODERATION_CONTACT` | Shown on `/about` |
+## 1. Write the campus file (10 minutes)
 
-## 3. Run database migrations
+Copy `campuses/example.json` to `campuses/<slug>.json` and fill it in. Git ignores the copy, because this repo is public and the file holds moderators' addresses.
 
-Apply in order in the Supabase SQL editor:
+| Field | What it does |
+|---|---|
+| `slug` | Short id such as `example`. Never change it later. |
+| `name` | Shown in the header, the page title and the link preview image. |
+| `emailDomain` | Moderators must have an address here. Add `"external": true` to one who does not. |
+| `siteUrl` | The address the site will have, starting with `https://`. |
+| `moderationContact` | Shown on the About page. |
+| `buildings` | The list students pick from. |
+| `moderators` | `admin` or `moderator`. Each gets a login. |
 
-1. `001` – core schema
-2. `002` – other location type
-3. `003` – image path (signed storage)
-4. `004` – reports
-5. `005` – reporter IP hash
-6. `006` – moderation events
-7. `007` – campuses + building scoping
-8. `008` – admin users (role-based staff login)
-9. `009` – search indexes
+The colors and logo are CampusFound's and stay the same everywhere.
 
-Then seed buildings: `db/seeds/001_seed_buildings.sql`
+## 2. Add it to the database (5 minutes)
 
-## 4. Storage
+`.env.local` must hold the shared Supabase URL and service role key.
 
-1. Create bucket `listings` (or your configured name).
-2. For public mode: set bucket public.
-3. For signed mode: set `SUPABASE_STORAGE_MODE=signed` and keep bucket private.
-
-## 5. Admin access
-
-### Option A — Staff email (recommended)
-
-1. Enable Email auth in Supabase Auth.
-2. Create staff users in Supabase Auth (email + password).
-3. Add matching rows to `admin_users`:
-
-```sql
-INSERT INTO admin_users (email, role)
-VALUES ('moderator@yourcollege.edu', 'moderator')
-ON CONFLICT (email) DO NOTHING;
+```bash
+npm run campus:add -- campuses/<slug>.json           # shows what would change
+npm run campus:add -- campuses/<slug>.json --apply   # does it
 ```
 
-Roles: `moderator` or `admin`.
+This adds the campus, its buildings and its moderators. It also writes `.env.<slug>` with every setting the new site needs and prints a first password for each moderator. The passwords are shown once.
 
-### Option B — Shared secret (pilot fallback)
+If a login fails partway, fix the cause and run the command again. It only adds what is missing.
 
-Set `ADMIN_SECRET` and use the **Shared secret** tab on `/admin/login`.
+## 3. Create the site (10 minutes)
 
-## 6. Scheduled expiry job
+1. In Vercel, add a new project from this repository.
+2. Under Environment Variables, import `.env.<slug>`.
+3. Deploy, then set the project's domain to match `siteUrl`.
 
-Vercel cron is configured in `vercel.json` (daily 06:00 UTC).
+Each campus needs its own `ADMIN_SECRET`. The script makes a new one. Do not copy it from another campus, because a session signed with the same secret would work on both sites.
 
-Set `CRON_SECRET` in Vercel, **redeploy production**, then verify manually:
+## 4. Check it (15 minutes)
+
+- The header shows the right college, and the building list is theirs.
+- Post an item from a phone, find it in Browse, then open it.
+- Sign in as a moderator at `/admin/login` and use Mark returned on that item.
+- Open the Luther site and confirm the test item is not there.
+- Paste the link into a message and confirm the preview image shows the college's name.
+
+If every page says the request failed, `NEXT_PUBLIC_CAMPUS_SLUG` does not match a campus. The site refuses to guess.
+
+## 5. Hand it over (5 minutes)
+
+Give each moderator their password in person or by phone. There is no self-service password change yet, so change one in Supabase under Authentication if they ask.
+
+## Counting items
+
+```bash
+npm run campus:stats -- <slug> --since 2027-01-11
+```
+
+It prints items posted and items returned since that date. Posts a moderator took down are listed separately and are not counted.
+
+---
+
+# First install
+
+Only needed for a brand new database.
+
+1. Create a Supabase project and run every file in `db/migrations` in order, `001` to `011`. `010` closes the tables to the public, so do not skip it.
+2. Run `db/seeds/001_seed_buildings.sql` for Luther's buildings.
+3. Create a storage bucket named `listings`. Make it public, or keep it private and set `SUPABASE_STORAGE_MODE=signed`.
+4. Turn on email sign-in under Authentication.
+5. Copy `.env.example` to `.env.local` and fill it in.
+
+`vercel.json` runs `/api/cron/expire-listings` once a day at 06:00 UTC. It needs `CRON_SECRET`. To check it by hand:
 
 ```bash
 curl -H "Authorization: Bearer YOUR_CRON_SECRET" https://your-domain/api/cron/expire-listings
 ```
 
-Alternative header:
+# Upgrading an existing database to 011
 
-```bash
-curl -H "x-cron-secret: YOUR_CRON_SECRET" https://your-domain/api/cron/expire-listings
-```
-
-The curl value must match Vercel `CRON_SECRET` exactly. On Windows, wrap the header in double quotes.
-
-Optional Supabase image transforms (Pro): set `SUPABASE_IMAGE_TRANSFORMS=true`. Leave false on free tier — browse uses full images.
-
-Expired active listings are marked `removed` and logged in moderation events.
-
-## 7. Smoke test before launch
-
-- Upload → browse → item detail
-- Search on browse (`/browse?q=wallet`)
-- Report listing → admin resolve
-- Admin remove/restore
-- Confirm thumbnails load on browse cards
-
-## 8. Pilot → full launch
-
-- Share `/about`, `/terms`, `/privacy` with campus stakeholders
-- Monitor PostHog events: `upload_completed`, `listing_viewed`, `search_used`
-- Review admin stats dashboard (`/admin`)
-- Keep `docs/OPS_RUNBOOK.md` handy for incidents
-
-## Multi-campus note
-
-Each deployment should set `NEXT_PUBLIC_CAMPUS_SLUG` to the campus row in `campuses`. Additional campuses can be added to the same database with separate slugs and separate Vercel projects/env configs.
+Run `011_isolate_campuses.sql` in the Supabase SQL editor before deploying the code that comes with it. The old code keeps working after the migration, but the new admin login does not work without it.

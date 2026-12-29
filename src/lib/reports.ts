@@ -117,20 +117,16 @@ export async function getAdminReports(): Promise<ReportRecord[]> {
   const supabase = getSupabase()
   const scopedBuildingIds = await getBuildingIdsForCampusScope()
 
-  let query = supabase
-    .from('reports')
-    .select('id, listing_id, reason, details, status, created_at, resolved_at, listings!inner(building_id)')
-    .order('created_at', { ascending: false })
-    .limit(100)
-
-  if (scopedBuildingIds) {
-    if (scopedBuildingIds.length === 0) {
-      return []
-    }
-    query = query.in('listings.building_id', scopedBuildingIds)
+  if (scopedBuildingIds.length === 0) {
+    return []
   }
 
-  const { data, error } = await query
+  const { data, error } = await supabase
+    .from('reports')
+    .select('id, listing_id, reason, details, status, created_at, resolved_at, listings!inner(building_id)')
+    .in('listings.building_id', scopedBuildingIds)
+    .order('created_at', { ascending: false })
+    .limit(100)
 
   if (error) {
     throw error

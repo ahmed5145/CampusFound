@@ -19,6 +19,7 @@ type ModerationEvent = {
 const ACTION_LABELS: Record<ModerationAction, string> = {
   listing_removed: 'Listing removed',
   listing_restored: 'Listing restored',
+  listing_returned: 'Returned to owner',
   report_resolved: 'Report resolved',
   report_dismissed: 'Report dismissed',
   report_reopened: 'Report reopened'

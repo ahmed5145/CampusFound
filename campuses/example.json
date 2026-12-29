@@ -1,0 +1,12 @@
+{
+  "slug": "example",
+  "name": "Example College",
+  "emailDomain": "example.edu",
+  "siteUrl": "https://example-campusfound.vercel.app",
+  "moderationContact": "lostandfound@example.edu",
+  "buildings": ["Main", "Library", "Student Union"],
+  "moderators": [
+    { "email": "campus.safety@example.edu", "role": "admin" },
+    { "email": "union.desk@example.edu", "role": "moderator" }
+  ]
+}

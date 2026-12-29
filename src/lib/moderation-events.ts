@@ -1,10 +1,12 @@
 import 'server-only'
 
+import { getBuildingIdsForCampusScope } from './campus'
 import { getServiceSupabase } from './supabaseClient'
 
 export type ModerationAction =
   | 'listing_removed'
   | 'listing_restored'
+  | 'listing_returned'
   | 'report_resolved'
   | 'report_dismissed'
   | 'report_reopened'
@@ -67,10 +69,18 @@ export async function createModerationEvent(input: CreateModerationEventInput): 
 
 export async function getRecentModerationEvents(limit: number = 20): Promise<ModerationEventRecord[]> {
   const supabase = getSupabase()
+  const scopedBuildingIds = await getBuildingIdsForCampusScope()
+
+  if (scopedBuildingIds.length === 0) {
+    return []
+  }
 
   const { data, error } = await supabase
     .from('moderation_events')
-    .select('id, action, listing_id, report_id, previous_status, new_status, note, created_at')
+    .select(
+      'id, action, listing_id, report_id, previous_status, new_status, note, created_at, listings!inner(building_id)'
+    )
+    .in('listings.building_id', scopedBuildingIds)
     .order('created_at', { ascending: false })
     .limit(limit)
 
@@ -78,5 +88,5 @@ export async function getRecentModerationEvents(limit: number = 20): Promise<Mod
     throw error
   }
 
-  return (data ?? []).map((row) => toEvent(row as ModerationEventRow))
+  return (data ?? []).map((row) => toEvent(row as unknown as ModerationEventRow))
 }

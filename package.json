@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
+    "campus:add": "node --env-file=.env.local scripts/add-campus.mjs",
+    "campus:stats": "node --env-file=.env.local scripts/campus-stats.mjs",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "cleanup:e2e": "npx tsx tests/e2e/run-cleanup.ts"
